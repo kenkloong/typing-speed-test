@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Typing Speed Test</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #f4f6f8; color: #1f2937; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { background: #fff; border-radius: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.08); max-width: 760px; width: 100%; padding: 32px; }
+  h1 { font-size: 24px; text-align: center; margin-bottom: 4px; }
+  p.sub { text-align: center; color: #6b7280; font-size: 14px; margin-bottom: 24px; }
+  .stats { display: flex; gap: 12px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+  .stat { background: #f3f4f6; border-radius: 10px; padding: 10px 18px; text-align: center; min-width: 96px; }
+  .stat .num { font-size: 26px; font-weight: 700; color: #2563eb; }
+  .stat .lbl { font-size: 12px; color: #6b7280; text-transform: uppercase; letter-spacing: .05em; }
+  .controls { display: flex; gap: 8px; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+  .controls button, .controls select { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #d1d5db; background: #fff; cursor: pointer; }
+  .controls button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .controls button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+  #text { font-size: 19px; line-height: 2; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px 22px; min-height: 120px; user-select: none; }
+  #text span { border-radius: 3px; }
+  #text span.correct { color: #16a34a; }
+  #text span.wrong { color: #dc2626; background: #fee2e2; }
+  #text span.current { background: #dbeafe; border-bottom: 2px solid #2563eb; }
+  #input { width: 100%; margin-top: 16px; font: inherit; font-size: 17px; padding: 12px 14px; border: 2px solid #d1d5db; border-radius: 10px; outline: none; }
+  #input:focus { border-color: #2563eb; }
+  #result { margin-top: 16px; text-align: center; font-size: 16px; min-height: 24px; }
+  #result b { color: #2563eb; }
+  .hint { text-align: center; color: #9ca3af; font-size: 13px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>⌨ Typing Speed Test</h1>
+  <p class="sub">Type the passage as fast and accurately as you can. Timer starts on your first keystroke.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="num" id="wpm">0</div><div class="lbl">WPM</div></div>
+    <div class="stat"><div class="num" id="acc">100%</div><div class="lbl">Accuracy</div></div>
+    <div class="stat"><div class="num" id="time">60</div><div class="lbl">Seconds left</div></div>
+    <div class="stat"><div class="num" id="best">0</div><div class="lbl">Best WPM</div></div>
+  </div>
+
+  <div class="controls">
+    <select id="duration" title="Test duration">
+      <option value="30">30 seconds</option>
+      <option value="60" selected>60 seconds</option>
+      <option value="120">120 seconds</option>
+    </select>
+    <button data-level="easy" class="active">Easy</button>
+    <button data-level="medium">Medium</button>
+    <button data-level="hard">Hard</button>
+    <button id="restart" class="primary">Restart</button>
+  </div>
+
+  <div id="text"></div>
+  <input id="input" type="text" placeholder="Click here and start typing…" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="result"></div>
+  <p class="hint">Tip: press Tab + Enter to restart quickly. Your best score is saved in this browser.</p>
+</div>
+
+<script>
+const PASSAGES = {
+  easy: [
+    "The sun rises in the east and sets in the west. Birds sing in the morning and the sky turns a soft shade of gold.",
+    "A cat sat on the warm step and watched the world go by. It purred softly as the wind moved through the tall grass.",
+    "We walked to the park and played ball until the sun went down. Then we came home and had dinner with our family."
+  ],
+  medium: [
+    "Learning to type quickly takes practice and patience. Focus on accuracy first, and speed will follow naturally over time.",
+    "The old library stood at the end of the street, its windows glowing with warm light as readers turned page after page.",
+    "Good habits are built one small step at a time. A little effort each day adds up to a change you can truly feel."
+  ],
+  hard: [
+    "Cryptography transforms readable messages into ciphertext, safeguarding communication against eavesdroppers and tampering.",
+    "The committee scrutinized the proposal, questioning its assumptions, methodology, and the feasibility of its ambitious timeline.",
+    "Photosynthesis converts sunlight, water, and carbon dioxide into oxygen and glucose, sustaining nearly all life on Earth."
+  ]
+};
+
+const textEl = document.getElementById('text');
+const inputEl = document.getElementById('input');
+const wpmEl = document.getElementById('wpm');
+const accEl = document.getElementById('acc');
+const timeEl = document.getElementById('time');
+const bestEl = document.getElementById('best');
+const resultEl = document.getElementById('result');
+const durationEl = document.getElementById('duration');
+
+let level = 'easy';
+let target = '';
+let typed = 0;        // correct characters typed
+let errors = 0;       // wrong keystrokes
+let started = false;
+let finished = false;
+let secondsLeft = 60;
+let timerId = null;
+let best = Number(localStorage.getItem('tst-best') || 0);
+bestEl.textContent = best;
+
+function pickPassage() {
+  const list = PASSAGES[level];
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function renderText() {
+  textEl.innerHTML = '';
+  [...target].forEach((ch, i) => {
+    const s = document.createElement('span');
+    s.textContent = ch;
+    if (i === 0) s.classList.add('current');
+    textEl.appendChild(s);
+  });
+}
+
+function reset() {
+  clearInterval(timerId);
+  target = pickPassage();
+  typed = 0; errors = 0;
+  started = false; finished = false;
+  secondsLeft = Number(durationEl.value);
+  timeEl.textContent = secondsLeft;
+  wpmEl.textContent = '0';
+  accEl.textContent = '100%';
+  resultEl.textContent = '';
+  inputEl.value = '';
+  inputEl.disabled = false;
+  renderText();
+  inputEl.focus();
+}
+
+function tick() {
+  secondsLeft--;
+  timeEl.textContent = secondsLeft;
+  updateLiveStats();
+  if (secondsLeft <= 0) finish();
+}
+
+function updateLiveStats() {
+  const elapsed = Number(durationEl.value) - secondsLeft;
+  const minutes = Math.max(elapsed, 1) / 60;
+  const wpm = Math.round((typed / 5) / minutes);
+  wpmEl.textContent = wpm;
+  const total = typed + errors;
+  accEl.textContent = total === 0 ? '100%' : Math.round((typed / total) * 100) + '%';
+}
+
+function finish() {
+  clearInterval(timerId);
+  finished = true;
+  inputEl.disabled = true;
+  updateLiveStats();
+  const wpm = Number(wpmEl.textContent);
+  const acc = accEl.textContent;
+  let msg = `Time's up! You typed <b>${wpm} WPM</b> with <b>${acc}</b> accuracy.`;
+  if (wpm > best) {
+    best = wpm;
+    localStorage.setItem('tst-best', String(best));
+    bestEl.textContent = best;
+    msg += ' <b>New personal best!</b>';
+  }
+  resultEl.innerHTML = msg;
+}
+
+inputEl.addEventListener('input', () => {
+  if (finished) return;
+  if (!started) {
+    started = true;
+    timerId = setInterval(tick, 1000);
+  }
+  const value = inputEl.value;
+  const spans = textEl.querySelectorAll('span');
+  typed = 0; errors = 0;
+  spans.forEach((span, i) => {
+    span.classList.remove('correct', 'wrong', 'current');
+    if (i < value.length) {
+      if (value[i] === target[i]) { span.classList.add('correct'); typed++; }
+      else { span.classList.add('wrong'); errors++; }
+    }
+  });
+  if (value.length < target.length) {
+    spans[value.length].classList.add('current');
+  }
+  updateLiveStats();
+  if (value.length >= target.length) finish();
+});
+
+// Prevent Tab from leaving the input; use it to restart.
+inputEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') { e.preventDefault(); reset(); }
+});
+
+document.querySelectorAll('[data-level]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-level]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    level = btn.dataset.level;
+    reset();
+  });
+});
+
+document.getElementById('restart').addEventListener('click', reset);
+durationEl.addEventListener('change', reset);
+
+reset();
+</script>
+</body>
+</html>
